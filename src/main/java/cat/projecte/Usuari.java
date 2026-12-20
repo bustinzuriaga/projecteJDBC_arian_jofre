@@ -1,12 +1,14 @@
 package cat.projecte;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 
 @Entity
@@ -25,6 +27,9 @@ public class Usuari implements Serializable {
 
 	@Column(name = "contrasenya")
 	private String contrasenya;
+
+	@OneToMany(mappedBy = "usuari", cascade = CascadeType.ALL)
+	private List<Prestec> prestecs = new ArrayList<>();
 
 	public Usuari() {
 	}
@@ -52,6 +57,10 @@ public class Usuari implements Serializable {
 		return contrasenya;
 	}
 
+	public List<Prestec> getPrestecs() {
+		return prestecs;
+	}
+
 	public void setDni(String dni) {
 		this.dni = dni;
 	}
@@ -66,6 +75,10 @@ public class Usuari implements Serializable {
 
 	public void setContrasenya(String contrasenya) {
 		this.contrasenya = contrasenya;
+	}
+
+	public void setPrestecs(List<Prestec> prestecs) {
+		this.prestecs = prestecs;
 	}
 
 }

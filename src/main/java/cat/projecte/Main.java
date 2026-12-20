@@ -1,13 +1,17 @@
 package cat.projecte;
 
+import java.security.GeneralSecurityException;
+import java.util.List;
+
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
-import org.hibernate.cfg.Configuration;
+import org.hibernate.Transaction;
 
 public class Main {
-    
+
 	private final View view = new View();
 	private final SessionFactory sessionFactory = HibernateUtil.getSessionFactory();
+	private Usuari usuariLoguejat = null;
 
 	public static void main(String[] args) {
 		try {
@@ -25,6 +29,9 @@ public class Main {
 				switch (option) {
 					case "1":
 						login();
+						if (usuariLoguejat != null) {
+							menuUsuariLoguejat();
+						}
 						break;
 					case "2":
 						register();
@@ -43,119 +50,146 @@ public class Main {
 		} while (!option.equals("0"));
 	}
 
+	private void menuUsuariLoguejat() {
+		String option = view.menuPerfil(usuariLoguejat);
+		try {
+			switch (option) {
+				case "1":
+					editarPerfil();
+					break;
+				case "2":
+					eliminarPerfil();
+					break;
+				default:
+					view.missatge("Opció no vàlida.");
+			}
+		} catch (RuntimeException e) {
+			view.missatge("Error de Hibernate: " + e.getMessage());
+		}
+		usuariLoguejat = null;
+	}
+
 	private void login() {
-		/* 
-		Validar usuari: 
-			nom, cognoms i contrasenya iguals a un dels usuaris de la BBDD
-		*/
+		String[] dades = view.loginForm();
+		String nom = dades[0];
+		String passPlana = dades[1];
+
+		try (Session session = sessionFactory.openSession()) {
+			List<Usuari> candidats = session.createQuery(
+					"from Usuari u where u.nom = :nom",
+					Usuari.class)
+					.setParameter("nom", nom)
+					.getResultList();
+
+			for (Usuari u : candidats) {
+				if (Passwords.verificar(passPlana.toCharArray(), u.getContrasenya())) {
+					usuariLoguejat = u;
+					view.missatge("Login correcte");
+					return;
+				}
+			}
+			view.missatge("Login incorrecte");
+		} catch (GeneralSecurityException e) {
+			view.missatge("Error de seguretat: " + e.getMessage());
+		}
 	}
 
 	private void register() {
-		/*
-		Validar les dades
-			nom, cognom i contrasenya: mínim 4 lletres
-			evitar repeticions validant DNI
-			la contrasenya es guarda encriptada
-		*/
+		Usuari nou = view.registreForm();
+
+		if (nou.getDni().isEmpty() || nou.getNom().length() < 4 || nou.getContrasenya().length() < 4) {
+			view.missatge("Error: El DNI és obligatori i el nom i la contrasenya han de tenir mínim 4 lletres.");
+			return;
+		}
+
+		Transaction transaction = null;
+		try (Session session = sessionFactory.openSession()) {
+			if (session.get(Usuari.class, nou.getDni()) != null) {
+				view.missatge("Error: Aquest DNI ja està registrat.");
+				return;
+			}
+
+			nou.setContrasenya(Passwords.hash(nou.getContrasenya().toCharArray()));
+
+			transaction = session.beginTransaction();
+			session.persist(nou);
+			transaction.commit();
+			view.missatge("Usuari registrat correctament.");
+		} catch (GeneralSecurityException e) {
+			view.missatge("Error encriptant la contrasenya: " + e.getMessage());
+		} catch (RuntimeException e) {
+			rollback(transaction);
+			throw e;
+		}
 	}
 
 	private void llistarUsuaris() {
-		// LLISTAR ELS USUARIS ¿?
+		try (Session session = sessionFactory.openSession()) {
+			List<Usuari> usuaris = session.createQuery("from Usuari order by nom", Usuari.class).getResultList();
+			view.llistaUsuaris(usuaris);
+		}
 	}
 
-	// requisits: haver fet login abans
 	private void editarPerfil() {
-		/*
-		Validar si has fet login
-			El DNI no es pot modificar
-		*/
+		if (usuariLoguejat == null) {
+			view.missatge("Has d'haver fet login abans.");
+			return;
+		}
+
+		String[] dades = view.editarPerfilForm(usuariLoguejat);
+		String nouNom = dades[0];
+		String nousCognoms = dades[1];
+		String novaPass = dades[2];
+
+		if (nouNom.length() < 4 || novaPass.length() < 4) {
+			view.missatge("Error: El nom i la contrasenya han de tenir mínim 4 lletres.");
+			return;
+		}
+
+		Transaction transaction = null;
+		try (Session session = sessionFactory.openSession()) {
+			String passEncriptada = Passwords.hash(novaPass.toCharArray());
+
+			transaction = session.beginTransaction();
+			usuariLoguejat.setNom(nouNom);
+			usuariLoguejat.setCognoms(nousCognoms);
+			usuariLoguejat.setContrasenya(passEncriptada);
+
+			usuariLoguejat = session.merge(usuariLoguejat);
+			transaction.commit();
+			view.missatge("Perfil modificat correctament.");
+		} catch (GeneralSecurityException e) {
+			view.missatge("Error encriptant la contrasenya: " + e.getMessage());
+		} catch (RuntimeException e) {
+			rollback(transaction);
+			throw e;
+		}
 	}
 
 	private void eliminarPerfil() {
-		// Confirmar si es vol eliminar el perfil
-		// (mirar lo de eliminació en cascada)
-	}
-
-
-
-
-
-	
-
-
-
-
-
-
-	// TASCA SPORTS:
-
-/*
-	private void addEsport() {
-		Esport esport = view.EsportForm();
-		Transaction transaction = null;
-		try (Session session = sessionFactory.openSession()) {
-			transaction = session.beginTransaction();
-			session.persist(esport);
-			transaction.commit();
-			view.missatge("Esport afegit correctament.");
-		} catch (RuntimeException e) {
-			rollback(transaction);
-			throw e;
-		}
-	}
-
-	private void addAtleta() {
-		List<Esport> esports = getEsports();
-		if (esports.isEmpty()) {
-			view.missatge("Primer cal afegir un esport.");
+		if (usuariLoguejat == null) {
+			view.missatge("Has d'haver fet login abans.");
 			return;
 		}
 
-		String nom = view.DemanarNomAtleta();
-		int esportId = view.DemanarEsport(esports);
-		Transaction transaction = null;
-		try (Session session = sessionFactory.openSession()) {
-			transaction = session.beginTransaction();
-			Esport esport = session.get(Esport.class, esportId);
-			if (esport == null) {
-				transaction.rollback();
-				view.missatge("No existeix cap esport amb aquest ID.");
-				return;
-			}
-			session.persist(new Atleta(nom, esport));
-			transaction.commit();
-			view.missatge("Atleta afegit correctament.");
-		} catch (RuntimeException e) {
-			rollback(transaction);
-			throw e;
-		}
-	}
-
-	private void listAtletesByEsport() {
-		List<Esport> esports = getEsports();
-		if (esports.isEmpty()) {
-			view.missatge("No hi ha esports registrats.");
+		if (!view.confirmarEliminacio()) {
+			view.missatge("Eliminació cancel·lada.");
 			return;
 		}
 
-		int esportId = view.DemanarEsportPerFiltrar(esports);
+		Transaction transaction = null;
 		try (Session session = sessionFactory.openSession()) {
-			Esport esport = session.get(Esport.class, esportId);
-			if (esport == null) {
-				view.missatge("No existeix cap esport amb aquest ID.");
-				return;
+			transaction = session.beginTransaction();
+			Usuari usuari = session.get(Usuari.class, usuariLoguejat.getDni());
+			if (usuari != null) {
+				session.remove(usuari);
 			}
-			List<Atleta> atletes = session.createQuery(
-					"from Atleta a where a.esport.cod = :esportId order by a.cod", Atleta.class)
-					.setParameter("esportId", esportId)
-					.getResultList();
-			view.LlistaAtletes(atletes);
-		}
-	}
-
-	private List<Esport> getEsports() {
-		try (Session session = sessionFactory.openSession()) {
-			return session.createQuery("from Esport order by cod", Esport.class).getResultList();
+			transaction.commit();
+			usuariLoguejat = null;
+			view.missatge("Perfil eliminat correctament.");
+		} catch (RuntimeException e) {
+			rollback(transaction);
+			throw e;
 		}
 	}
 
@@ -164,5 +198,4 @@ public class Main {
 			transaction.rollback();
 		}
 	}
-		*/
 }

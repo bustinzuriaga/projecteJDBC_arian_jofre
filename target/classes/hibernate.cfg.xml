@@ -12,5 +12,10 @@
         <property name="hibernate.show_sql">true</property>
         <property name="hibernate.format_sql">true</property>
         <property name="hibernate.hbm2ddl.auto">validate</property>
+
+        <mapping class="cat.projecte.Usuari"/>
+        <mapping class="cat.projecte.Comic"/>
+        <mapping class="cat.projecte.Autor"/>
+        <mapping class="cat.projecte.Prestec"/>
     </session-factory>
 </hibernate-configuration>
